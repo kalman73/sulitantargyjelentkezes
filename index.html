@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8" />
+  <title>Tantárgy Jelentkezés (Jelszavas admin)</title>
+  <style>
+    body { font-family: Arial, sans-serif; background:#f0f4f8; margin:0; padding:20px; }
+    h1 { text-align:center; color:#333; }
+    .subject { background:white; border-radius:8px; padding:15px; margin:12px auto; max-width:700px; box-shadow:0 0 10px rgba(0,0,0,0.08); }
+    .subject h2 { margin:0 0 10px 0; color:#007bff; }
+    .input-row { display:flex; gap:8px; margin-bottom:10px; }
+    .input-row input[type="text"], .input-row input[type="password"] { flex:1; padding:8px; border-radius:6px; border:1px solid #ccc; font-size:14px; }
+    .input-row button { padding:8px 12px; border-radius:6px; border:none; background:#007bff; color:white; cursor:pointer; }
+    .input-row button:hover { background:#0056b3; }
+    ul { padding-left:20px; margin:6px 0; }
+    .admin-panel { max-width:700px; margin:12px auto; text-align:center; }
+    .admin-panel input { width:260px; margin-right:8px; }
+    #clear-btn { background:#d9534f; }
+    #status { color:#555; margin-top:8px; }
+    .note { max-width:700px; margin:12px auto; color:#b33; font-size:13px; }
+  </style>
+
+  <!-- Firebase SDK (compat) -->
+  <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+</head>
+<body>
+  <h1>Jelentkezés Tantárgyakra</h1>
+
+  <div class="admin-panel">
+    <div style="margin-bottom:8px;">
+      <input id="admin-pass" type="password" placeholder="Admin jelszó" />
+      <button id="admin-check">Bejelentkezés adminként</button>
+      <button id="admin-logout" style="display:none;">Kijelentkezés adminként</button>
+    </div>
+    <div id="status">Nem adminként vagy bejelentkezve.</div>
+  </div>
+
+  <div id="subject-list"></div>
+
+  <div class="admin-panel" style="margin-top:16px;">
+    <button id="clear-btn" disabled>Összes törlése (admin)</button>
+  </div>
+
+  <div class="note">
+    Megjegyzés: ez a jelszó-kapcsolatos megoldás **nem biztonságos** éles használatra, mert a jelszó a kliensoldali kódban van. Ha komoly biztonság szükséges, használj Firebase Auth + szerveroldali ellenőrzést.
+  </div>
+
+<script>
+  // ----- KONFIGURÁCIÓ -----
+  const FIREBASE_CONFIG = {
+    apiKey: "AIzaSyDVf5ljZSriOqkiF6pz6bob5xo-LUTdr8s",
+    authDomain: "suliszavazas43.firebaseapp.com",
+    databaseURL: "https://suliszavazas43-default-rtdb.europe-west1.firebasedatabase.app",
+    projectId: "suliszavazas43",
+    storageBucket: "suliszavazas43.appspot.com",
+    messagingSenderId: "148792413595",
+    appId: "1:148792413595:web:a2a22eb20e6b4e8220e53e"
+  };
+
+  // HARDKÓDOLT ADMIN JELSZÓ (a te igényed szerint)
+  // -> VÁLTOZTATHATOD: pl. "ezajelszo123"
+  const ADMIN_PASSWORD = "ezajelszo123";
+
+  // ----- INIT -----
+  firebase.initializeApp(FIREBASE_CONFIG);
+  const db = firebase.database();
+
+  // Tantárgyak listája
+  const subjects = ["Történelem", "Földrajz", "Biológia", "Fizika", "Kémia"];
+
+  // UI elemek
+  const subjectList = document.getElementById("subject-list");
+  const adminPassInput = document.getElementById("admin-pass");
+  const adminCheckBtn = document.getElementById("admin-check");
+  const adminLogoutBtn = document.getElementById("admin-logout");
+  const statusDiv = document.getElementById("status");
+  const clearBtn = document.getElementById("clear-btn");
+
+  let adminLoggedIn = false;
+
+  // ----- RENDER -----
+  function renderSubjects(data) {
+    subjectList.innerHTML = "";
+    subjects.forEach(sub => {
+      const box = document.createElement("div");
+      box.className = "subject";
+
+      const title = document.createElement("h2");
+      title.textContent = sub;
+      box.appendChild(title);
+
+      const inputRow = document.createElement("div");
+      inputRow.className = "input-row";
+
+      const input = document.createElement("input");
+      input.type = "text";
+      input.placeholder = "Írd be a neved...";
+
+      const btn = document.createElement("button");
+      btn.textContent = "Jelentkezem";
+      btn.onclick = () => {
+        const name = input.value.trim();
+        if (!name) { alert("Adj meg egy nevet!"); return; }
+        db.ref("names/" + sub).push({ name: name, ts: Date.now() })
+          .catch(err => alert("Hiba mentés közben: " + err.message));
+        input.value = "";
+      };
+
+      inputRow.appendChild(input);
+      inputRow.appendChild(btn);
+      box.appendChild(inputRow);
+
+      // Nevek listája
+      const namesDiv = document.createElement("div");
+      const ul = document.createElement("ul");
+      const subjectData = data[sub];
+      if (subjectData) {
+        Object.values(subjectData).forEach(ent => {
+          const li = document.createElement("li");
+          li.textContent = (typeof ent === "string") ? ent : (ent.name || "");
+          ul.appendChild(li);
+        });
+      }
+      namesDiv.appendChild(ul);
+      box.appendChild(namesDiv);
+
+      subjectList.appendChild(box);
+    });
+  }
+
+  // ----- REALTIME LISTENER -----
+  function listenForNames() {
+    db.ref("names").on("value", snap => {
+      const data = snap.val() || {};
+      renderSubjects(data);
+    });
+  }
+
+  // ----- ADMIN JELSZÓ ELLENŐRZÉS (KLIENS OLDAL) -----
+  adminCheckBtn.addEventListener("click", () => {
+    const val = adminPassInput.value || "";
+    if (val === ADMIN_PASSWORD) {
+      adminLoggedIn = true;
+      adminPassInput.value = "";
+      updateAdminUI();
+      alert("Admin jogosultság elfogadva.");
+    } else {
+      adminLoggedIn = false;
+      updateAdminUI();
+      alert("Hibás jelszó.");
+    }
+  });
+
+  adminLogoutBtn.addEventListener("click", () => {
+    adminLoggedIn = false;
+    updateAdminUI();
+  });
+
+  function updateAdminUI() {
+    if (adminLoggedIn) {
+      statusDiv.textContent = "Adminként bejelentkezve (jelszavazva).";
+      adminCheckBtn.style.display = "none";
+      adminLogoutBtn.style.display = "inline-block";
+      adminPassInput.style.display = "none";
+      clearBtn.disabled = false;
+    } else {
+      statusDiv.textContent = "Nem adminként vagy bejelentkezve.";
+      adminCheckBtn.style.display = "inline-block";
+      adminLogoutBtn.style.display = "none";
+      adminPassInput.style.display = "inline-block";
+      clearBtn.disabled = true;
+    }
+  }
+
+  // ----- ÖSSZES TÖRLÉSE (ADMIN) -----
+  clearBtn.addEventListener("click", () => {
+    if (!adminLoggedIn) { alert("Nincs admin jogosultság."); return; }
+    if (!confirm("Biztosan töröljük az összes bejegyzést? Ez nem vonható vissza.")) return;
+    db.ref("names").remove()
+      .then(() => alert("Az összes név törölve."))
+      .catch(err => alert("Törlési hiba: " + err.message));
+  });
+
+  // Indítás
+  listenForNames();
+  updateAdminUI();
+</script>
+</body>
+</html>
